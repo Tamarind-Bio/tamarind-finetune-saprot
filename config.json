@@ -1,0 +1,19 @@
+{
+  "displayName": "SaProt Finetuning",
+  "description": "Fine-tune SaProt (35M or 650M) with LoRA to predict a numeric property of a protein from its amino-acid sequence. Trains on your CSV, reports live validation curves, keeps the best adapter, and serves it for predictions.",
+  "gpuType": "T4",
+  "memory": "24Gi",
+  "cpu": 3,
+  "inputs": [
+    {"name": "baseModel", "type": "dropdown", "required": true,
+     "options": ["Official pretrained SaProt (35M)", "Official pretrained SaProt (650M)"],
+     "default": "Official pretrained SaProt (35M)",
+     "displayName": "Base Model", "descr": "Base model to use for finetuning"},
+    {"name": "csvFile", "type": "file", "extension": ["csv"], "required": true,
+     "displayName": "Training Data", "descr": "CSV file containing your sequences and property of interest"},
+    {"name": "sequenceColumn", "type": "text", "required": true,
+     "displayName": "Sequence Column", "descr": "Title of sequence column"},
+    {"name": "propertyColumn", "type": "text", "required": true,
+     "displayName": "Property Column", "descr": "Title of property column"}
+  ]
+}

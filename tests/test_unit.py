@@ -1,0 +1,224 @@
+"""Pure-Python checks (no torch): the split, the name map, the shim's bookkeeping, and the config.json / decorator
+agreement the platform build enforces."""
+
+import ast
+import json
+from pathlib import Path
+
+import pytest
+
+import saprot_split
+from job_inputs import get_text, resolve_file
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(autouse=True)
+def run_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAMARIND_RUN_DIR", str(tmp_path))
+    monkeypatch.delenv("TAMARIND_METRICS_FILE", raising=False)
+    monkeypatch.delenv("TAMARIND_OBJECTIVE", raising=False)
+    from tamarind.finetune import runtime
+
+    runtime._managed.clear()
+    runtime._next_index = 0
+    return tmp_path
+
+
+def read_metrics(run_dir):
+    return [json.loads(line) for line in (run_dir / "metrics.jsonl").read_text().splitlines() if line.strip()]
+
+
+# ---------------------------------------------------------------- split and batch rules (ported unchanged)
+@pytest.mark.parametrize("n,expected", [(10, (7, 1, 2)), (40, (28, 4, 8)), (100, (70, 10, 20))])
+def test_stage_counts_are_70_10_20(n, expected):
+    assert saprot_split.stage_counts(n) == expected
+
+
+def test_too_few_rows_is_refused():
+    with pytest.raises(saprot_split.TamarindInputError):
+        saprot_split.stage_counts(9)
+
+
+def test_split_is_deterministic_and_seed_42():
+    a = saprot_split.assign_stages(40)
+    b = saprot_split.assign_stages(40)
+    assert list(a) == list(b)
+    assert sorted(set(a)) == ["test", "train", "valid"]
+
+
+@pytest.mark.parametrize("entries,accumulate", [(29, 1), (150, 2), (300, 4), (700, 8), (1500, 16), (3000, 32), (5000, 64)])
+def test_accumulate_rule(entries, accumulate):
+    import importlib
+
+    try:
+        port = importlib.import_module("saprot_port")
+    except ImportError:  # saprot_port imports torch lazily, so this should not happen
+        pytest.skip("saprot_port not importable")
+    assert port.accumulate_grad_samples(entries) == accumulate
+
+
+def test_hub_id_from_adapter_config():
+    import saprot_port
+
+    assert saprot_port.hub_id_from("/anything/SaProt_650M_AF2") == "westlake-repl/SaProt_650M_AF2"
+    assert saprot_port.hub_id_from("westlake-repl/SaProt_35M_AF2") == "westlake-repl/SaProt_35M_AF2"
+    with pytest.raises(RuntimeError):
+        saprot_port.hub_id_from("facebook/esm2_t6_8M_UR50D")
+
+
+def test_staged_base_refuses_a_missing_directory(tmp_path, monkeypatch):
+    import saprot_port
+
+    monkeypatch.setattr(saprot_port, "BASE_ROOT", tmp_path)
+    with pytest.raises(FileNotFoundError):
+        saprot_port.staged_base("westlake-repl/SaProt_35M_AF2")
+    (tmp_path / "SaProt_35M_AF2").mkdir()
+    (tmp_path / "SaProt_35M_AF2" / "config.json").write_text("{}")
+    assert saprot_port.staged_base("westlake-repl/SaProt_35M_AF2").endswith("SaProt_35M_AF2")
+
+
+# ---------------------------------------------------------------- the reporting shim, with a fake model
+class FakeModel:
+    def __init__(self):
+        self.step = 0
+        self.epoch = 0
+
+        class Sched:
+            @staticmethod
+            def get_last_lr():
+                return [0.001]
+
+        self.lr_scheduler = Sched()
+
+
+def make_tracker(total_steps=10, exported=None):
+    from saprot_tracking import Tracker
+
+    def export(src, dst, base):
+        dst.mkdir(parents=True, exist_ok=True)
+        (dst / "adapter_model.safetensors").write_bytes(b"x")
+        (dst / "adapter_config.json").write_text("{}")
+        if exported is not None:
+            exported.append((src, base))
+
+    return Tracker(total_steps=total_steps, canonical_base="westlake-repl/SaProt_35M_AF2", export=export)
+
+
+def test_micro_batches_of_one_step_report_one_mean_point(run_dir):
+    tracker = make_tracker()
+    model = FakeModel()
+    for loss in (1.0, 3.0):  # two micro-batches share optimizer step 0
+        tracker.on_info(model, {"train_loss": loss})
+    model.step = 1
+    tracker.on_info(model, {"train_loss": 5.0})
+    tracker.flush()
+    points = [m for m in read_metrics(run_dir) if "train/loss" in m]
+    assert [(p["step"], p["train/loss"]) for p in points] == [(0, 2.0), (1, 5.0)]
+    assert points[0]["train/lr"] == 0.001
+
+
+def test_validation_names_are_honest_and_mse_is_not_called_rmse(run_dir):
+    tracker = make_tracker()
+    model = FakeModel()
+    model.step = 7
+    model.epoch = 2
+    tracker.on_info(model, {"valid_loss": 0.25, "valid_spearman": 0.5, "valid_R2": 0.1, "valid_pearson": None})
+    (point,) = [m for m in read_metrics(run_dir) if "val/mse" in m]
+    assert point["step"] == 7
+    assert point["val/mse"] == 0.25 and point["val/spearman"] == 0.5 and point["val/r2"] == 0.1
+    assert "val/pearson" not in point  # None is dropped, not written as a number
+    assert not any("rmse" in key for key in point)
+
+
+def test_checkpoint_carries_validation_metrics_and_the_final_test_lands_at_the_best_step(run_dir):
+    exported = []
+    tracker = make_tracker(exported=exported)
+    model = FakeModel()
+    model.step = 4
+    tracker.on_info(model, {"valid_loss": 0.5, "valid_spearman": 0.2})
+    tracker.on_saved(model, "/work/adapter")
+    tracker.on_info(model, {"test_loss": 0.4, "test_spearman": 0.3, "test_R2": None, "test_pearson": 0.35})
+    tracker.finish()
+    ckpts = [json.loads(line) for line in (run_dir / "checkpoints.jsonl").read_text().splitlines()]
+    assert ckpts[0]["step"] == 4 and ckpts[0]["metrics"]["val/mse"] == 0.5
+    assert (Path(ckpts[0]["path"]) if Path(ckpts[0]["path"]).is_absolute() else run_dir / ckpts[0]["path"]).joinpath(
+        "tamarind_sidecar.json").is_file()
+    sidecar = json.loads(
+        ((Path(ckpts[0]["path"]) if Path(ckpts[0]["path"]).is_absolute() else run_dir / ckpts[0]["path"]) / "tamarind_sidecar.json").read_text())
+    assert sidecar["baseModel"] == "westlake-repl/SaProt_35M_AF2" and sidecar["task"] == "regression"
+    metrics = read_metrics(run_dir)
+    at_best = [m for m in metrics if m.get("step") == 4 and "test/mse" in m]
+    assert at_best and at_best[0]["test/spearman"] == 0.3 and "test/r2" not in at_best[0]
+    assert any("final/test/mse" in m and "step" not in m for m in metrics)
+
+
+def test_train_series_is_decimated_below_the_ui_cap(run_dir):
+    tracker = make_tracker(total_steps=100_000)
+    model = FakeModel()
+    for step in range(5000):
+        model.step = step
+        tracker.on_info(model, {"train_loss": 1.0})
+    tracker.flush()
+    points = [m for m in read_metrics(run_dir) if "train/loss" in m]
+    assert 0 < len(points) <= 5000 / tracker.stride.every + 1
+    assert tracker.stride.every == 50
+
+
+# ---------------------------------------------------------------- inputs
+def test_get_text_prefers_inputs_json_then_environment(monkeypatch):
+    monkeypatch.setenv("sequenceColumn", "from_env")
+    assert get_text("sequenceColumn", {"sequenceColumn": "from_json"}) == "from_json"
+    assert get_text("sequenceColumn", {}) == "from_env"
+    monkeypatch.delenv("sequenceColumn")
+    assert get_text("sequenceColumn", {}, default="x") == "x"
+
+
+def test_resolve_file_finds_a_staged_path_not_listed_in_inputs_json(tmp_path, monkeypatch):
+    staged = tmp_path / "csvFile.csv"
+    staged.write_text("a,b\n1,2\n")
+    monkeypatch.setattr("job_inputs.INPUTS_DIR", str(tmp_path))
+    monkeypatch.delenv("csvFile", raising=False)
+    assert resolve_file("csvFile", {}, ("csv",)) == staged
+    monkeypatch.setenv("csvFile", "inputs/csvFile.csv")
+    assert resolve_file("csvFile", {}, ("csv",)) == staged
+
+
+# ---------------------------------------------------------------- config.json agrees with the decorators
+def _decorator_kwargs(path, name):
+    tree = ast.parse((ROOT / path).read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            for dec in node.decorator_list:
+                if isinstance(dec, ast.Call) and getattr(dec.func, "attr", "") == name:
+                    out = {}
+                    for kw in dec.keywords:
+                        try:
+                            out[kw.arg] = ast.literal_eval(kw.value)
+                        except ValueError:  # holds a tm.Int(...) call: not needed by these checks
+                            out[kw.arg] = None
+                    return out
+    raise AssertionError(f"no @tm.{name} in {path}")
+
+
+def test_resources_in_config_json_match_the_decorators():
+    config = json.loads((ROOT / "config.json").read_text())
+    train = _decorator_kwargs("train.py", "training_run")
+    predictor = _decorator_kwargs("predictor.py", "predictor")
+    assert (config["gpuType"], config["memory"], config["cpu"]) == (train["gpu"], train["memory"], train["cpu"])
+    assert train["timeout_hours"] <= 24
+    assert predictor["memory"] in {"8Gi", "12Gi", "24Gi", "32Gi", "48Gi", "64Gi", "90Gi", "96Gi", "180Gi"}
+
+
+def test_predictor_declares_the_column_the_built_in_writes():
+    assert _decorator_kwargs("predictor.py", "predictor")["outputs"] == {"score": "number"}
+
+
+def test_form_settings_match_the_built_in():
+    config = json.loads((ROOT / "config.json").read_text())
+    names = {i["name"]: i for i in config["inputs"]}
+    assert set(names) == {"baseModel", "csvFile", "sequenceColumn", "propertyColumn"}
+    assert names["baseModel"]["options"] == ["Official pretrained SaProt (35M)", "Official pretrained SaProt (650M)"]
+    import saprot_port
+
+    assert list(saprot_port.BASE_MODELS) == names["baseModel"]["options"]

@@ -1,0 +1,3 @@
+line-length = 120
+# Vendored upstream code (see saprot/VENDORED.md) is kept as it is; lint only this repo's own files.
+extend-exclude = ["saprot"]
