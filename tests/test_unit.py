@@ -40,6 +40,25 @@ def test_too_few_rows_is_refused():
         saprot_split.stage_counts(9)
 
 
+def _table(label_values):
+    import pandas as pd
+
+    return pd.DataFrame({"sequence": ["ACDE"] * len(label_values), "label": label_values})
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), "abc"])
+def test_non_finite_or_non_numeric_property_values_are_refused(bad):
+    labels = [0.1 * i for i in range(11)] + [bad]
+    with pytest.raises(saprot_split.TamarindInputError, match=r"not finite numbers \(row 12"):
+        saprot_split.stage_training_rows(_table(labels))
+
+
+def test_finite_property_values_are_untouched_by_the_guard():
+    out = saprot_split.stage_training_rows(_table([0.1 * i for i in range(12)]))
+    assert len(out) == 12 and list(out["label"]) == [0.1 * i for i in range(12)]
+    assert sorted(set(out["stage"])) == ["test", "train", "valid"]
+
+
 def test_split_is_deterministic_and_seed_42():
     a = saprot_split.assign_stages(40)
     b = saprot_split.assign_stages(40)

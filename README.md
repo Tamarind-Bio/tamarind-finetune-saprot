@@ -94,9 +94,10 @@ Only changes the platform forces or that tracking needs:
 - **Prediction output:** no `unnamed: 0` index column, and `sequence` is the amino-acid sequence without the `#`s (the
   built-in's platform post-processing removed them). Rows with an empty sequence fail with the row numbers instead of an
   obscure tokenizer error.
+- **A property value that is infinite or text is refused up front** (with the row numbers) instead of reaching the loss.
 
-Not changed on purpose (known upstream behaviour): a constant learning rate, fp16 training, one validation set that both
-picks the adapter and is reported as `val/*` (the test split is separate), training sequences truncated at 2044 characters.
+Not changed on purpose (known upstream behaviour): a constant learning rate, fp16 training, serving scores a sequence of more than 1,024 residues in full while training and the test score truncate it at
+1,024, one validation set that both picks the adapter and is reported as `val/*` (the test split is separate), training sequences truncated at 2044 characters.
 
 ## Upstream and licences
 

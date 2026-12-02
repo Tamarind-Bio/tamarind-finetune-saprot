@@ -1,5 +1,6 @@
 # Vendored from tamarind-utils run_scripts/saprot_split.py @ 902329d6fde8543587ff656785029af3b68cfbf8.
-# Only change: TamarindInputError is defined here instead of imported from tamarind-utils exceptions.py.
+# Changes: TamarindInputError is defined here instead of imported from tamarind-utils exceptions.py, and
+# stage_training_rows refuses a property value that is not a finite number (the pinned version let inf and text through).
 """Train/valid/test stage assignment and dataset checks for saprot-finetune.
 
 Kept free of saprot/torch imports so it is unit-testable; run_saprot-finetune.py imports it
@@ -17,6 +18,7 @@ empty test set leaves nothing to report, which is why the SaprotHub dataset chec
 """
 
 import numpy as np
+import pandas as pd
 
 
 class TamarindInputError(Exception):
@@ -115,8 +117,27 @@ def stage_training_rows(df, pair=False, seed=SPLIT_SEED):
     for c in _sequence_columns(pair):
         usable &= _present(df[c])
     out = df.loc[usable].reset_index(drop=True)
+    require_finite_labels(out["label"])
     out["stage"] = assign_stages(len(out), seed=seed)
     return out
+
+
+def require_finite_labels(label):
+    """Refuse a property column holding anything but finite numbers (inf, -inf, text).
+
+    A row with a blank or missing value was already dropped. An infinite value would reach the loss and the validation
+    metric, and a text value would fail much later inside the data loader; both are refused here with the row numbers
+    (1-based, counting the rows that remain after blank ones were dropped).
+    """
+    numeric = pd.to_numeric(label, errors="coerce").to_numpy(dtype=float)
+    bad = np.flatnonzero(~np.isfinite(numeric))
+    if len(bad):
+        shown = ", ".join(f"row {i + 1}: {label.iloc[i]!r}" for i in bad[:5])
+        more = f" (and {len(bad) - 5} more)" if len(bad) > 5 else ""
+        raise TamarindInputError(
+            f"The property column has {len(bad)} value(s) that are not finite numbers ({shown}{more}). "
+            "Remove or fix those rows: infinite and text values cannot be used as a regression target."
+        )
 
 
 def require_sequence_columns(columns, pair):
