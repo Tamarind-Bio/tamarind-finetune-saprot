@@ -5,7 +5,7 @@
   "memory": "24Gi",
   "cpu": 3,
   "inputs": [
-    {"name": "baseModel", "type": "dropdown", "required": true,
+    {"name": "saprotModel", "type": "dropdown", "required": true,
      "options": ["Official pretrained SaProt (35M)", "Official pretrained SaProt (650M)"],
      "default": "Official pretrained SaProt (35M)",
      "displayName": "Base Model", "descr": "Base model to use for finetuning"},

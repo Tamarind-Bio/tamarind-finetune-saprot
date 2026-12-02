@@ -48,7 +48,7 @@ def run_dir(tmp_path, monkeypatch, fixture_csv):
     monkeypatch.setenv("csvFile", str(fixture_csv))
     monkeypatch.setenv("sequenceColumn", "sequence")
     monkeypatch.setenv("propertyColumn", "score")
-    monkeypatch.setenv("baseModel", "Official pretrained SaProt (35M)")
+    monkeypatch.setenv("saprotModel", "Official pretrained SaProt (35M)")
     monkeypatch.chdir(ROOT)
     from tamarind.finetune import runtime
 

@@ -4,7 +4,7 @@
 # Every declared input has a fallback here; train.py reads them from the environment.
 set -euo pipefail
 cd /app
-export baseModel="${baseModel:-Official pretrained SaProt (35M)}"
+export saprotModel="${saprotModel:-Official pretrained SaProt (35M)}"
 export csvFile="${csvFile:-}"
 export sequenceColumn="${sequenceColumn:-}"
 export propertyColumn="${propertyColumn:-}"

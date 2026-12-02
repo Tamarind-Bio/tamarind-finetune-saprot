@@ -49,7 +49,7 @@ def main():
     property_column = get_text("propertyColumn")
     if not sequence_column or not property_column:
         raise ValueError("sequenceColumn and propertyColumn are required (the CSV headers of the sequence and the property)")
-    base_label = get_text("baseModel", default="Official pretrained SaProt (35M)")
+    base_label = get_text("saprotModel", default="Official pretrained SaProt (35M)")
 
     import saprot_port  # imports torch lazily inside
     from saprot_tracking import Tracker

@@ -35,7 +35,7 @@ For predictions, the CSV needs only the sequence column.
 
 | Setting | Kind | Default | Meaning |
 |---|---|---|---|
-| `baseModel` | input (dropdown) | `Official pretrained SaProt (35M)` | `... (35M)` or `... (650M)` |
+| `saprotModel` | input (dropdown) | `Official pretrained SaProt (35M)` | `... (35M)` or `... (650M)` |
 | `csvFile` | input (file, `.csv`) | | training data |
 | `sequenceColumn` | input (text) | | header of the sequence column |
 | `propertyColumn` | input (text) | | header of the numeric property column |
@@ -75,6 +75,7 @@ prediction in the column **`score`**, next to every column of your CSV (headers 
 
 Only changes the platform forces or that tracking needs:
 
+- **The `baseModel` input is called `saprotModel`.** A custom tool that serves its models cannot have a setting named `baseModel` (nor `model`, `modelId`, `trainingJob` or `task`): the platform reads a submit that sets one as attaching a finetuned model. Same dropdown, same options.
 - **Memory 24Gi** (the built-in asked for 16Gi, which a custom tool cannot declare). GPU T4 and cpu 3 are unchanged.
 - **`timeout_hours` 24**, the platform maximum (the built-in has no time limit). Run time is unmeasured here: a 650M model
   on a large CSV may not finish 20 epochs inside 24 hours; lower `epochs` for those.

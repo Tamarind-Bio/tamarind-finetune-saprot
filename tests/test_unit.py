@@ -217,8 +217,8 @@ def test_predictor_declares_the_column_the_built_in_writes():
 def test_form_settings_match_the_built_in():
     config = json.loads((ROOT / "config.json").read_text())
     names = {i["name"]: i for i in config["inputs"]}
-    assert set(names) == {"baseModel", "csvFile", "sequenceColumn", "propertyColumn"}
-    assert names["baseModel"]["options"] == ["Official pretrained SaProt (35M)", "Official pretrained SaProt (650M)"]
+    assert set(names) == {"saprotModel", "csvFile", "sequenceColumn", "propertyColumn"}
+    assert names["saprotModel"]["options"] == ["Official pretrained SaProt (35M)", "Official pretrained SaProt (650M)"]
     import saprot_port
 
-    assert list(saprot_port.BASE_MODELS) == names["baseModel"]["options"]
+    assert list(saprot_port.BASE_MODELS) == names["saprotModel"]["options"]

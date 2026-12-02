@@ -255,7 +255,7 @@ def run_training(
     if not torch.cuda.is_available() and os.environ.get("TM_ALLOW_CPU") != "1":
         raise RuntimeError("SaProt fine-tuning needs a GPU (set TM_ALLOW_CPU=1 for the CPU smoke test only)")
     if base_label not in BASE_MODELS:
-        raise ValueError(f"baseModel must be one of {list(BASE_MODELS)}, got {base_label!r}")
+        raise ValueError(f"saprotModel must be one of {list(BASE_MODELS)}, got {base_label!r}")
 
     canonical_base = BASE_MODELS[base_label]
     base_dir = staged_base(canonical_base)
