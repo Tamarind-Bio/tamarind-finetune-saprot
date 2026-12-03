@@ -53,6 +53,42 @@ def test_non_finite_or_non_numeric_property_values_are_refused(bad):
         saprot_split.stage_training_rows(_table(labels))
 
 
+@pytest.mark.parametrize("value,fp16,refused", [
+    (65504.0, True, False),    # the largest fp16 number
+    (65519.0, True, False),    # rounds down to 65504
+    (-65504.0, True, False),
+    (65520.0, True, True),     # rounds to infinity in fp16: the target (cast to the output's dtype) and the loss turn infinite
+    (100000.0, True, True),
+    (-1e5, True, True),
+    (100000.0, False, False),  # fp32 (the CPU smoke path) holds it
+    (1e30, False, False),
+])
+def test_a_target_that_overflows_fp16_is_refused_only_when_training_in_fp16(value, fp16, refused):
+    labels = [0.1 * i for i in range(11)] + [value]
+    if refused:
+        with pytest.raises(saprot_split.TamarindInputError, match=r"too large for half-precision.*row 12"):
+            saprot_split.stage_training_rows(_table(labels), fp16_labels=fp16)
+    else:
+        assert len(saprot_split.stage_training_rows(_table(labels), fp16_labels=fp16)) == 12
+
+
+def test_run_training_checks_the_target_range_for_the_precision_it_will_use(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    import saprot_port
+
+    base = tmp_path / "base" / "SaProt_35M_AF2"
+    base.mkdir(parents=True)
+    (base / "config.json").write_text("{}")
+    monkeypatch.setattr(saprot_port, "BASE_ROOT", tmp_path / "base")
+    monkeypatch.setenv("TM_ALLOW_CPU", "1")
+    monkeypatch.setattr(saprot_port, "trains_in_fp16", lambda: True)  # what a GPU run reports
+    csv = tmp_path / "in.csv"
+    csv.write_text("\n".join(["seq,y"] + [f"ACDEFG,{100000 if i == 3 else 0.1 * i}" for i in range(12)]) + "\n")
+    with pytest.raises(saprot_split.TamarindInputError, match="too large for half-precision"):
+        saprot_port.run_training(base_label="Official pretrained SaProt (35M)", epochs=1, learning_rate=1e-4, csv_path=csv,
+                                 sequence_column="seq", property_column="y", work=tmp_path / "work")
+
+
 def test_finite_property_values_are_untouched_by_the_guard():
     out = saprot_split.stage_training_rows(_table([0.1 * i for i in range(12)]))
     assert len(out) == 12 and list(out["label"]) == [0.1 * i for i in range(12)]
@@ -186,6 +222,15 @@ def test_predictor_scores_the_selected_column_when_another_column_has_a_reserved
     assert seen == ["A#C#D#E#F#G#"] * 2 and [r["sequence"] for r in rows] == ["ACDEFG"] * 2
     carried = f"{extra.lower()}.1" if extra.lower() == "sequence" else extra
     assert [str(r[carried]) for r in rows] == [other(0), other(1)]
+
+
+@pytest.mark.parametrize("text", ["name,seq\n", "name,seq\n,\n,\n"])  # header only; every row blank
+def test_predictor_refuses_an_input_with_no_rows_left(tmp_path, text):
+    csv = tmp_path / "q.csv"
+    csv.write_text(text)
+    model, _ = _stub_predictor()
+    with pytest.raises(ValueError, match="no rows to predict"):
+        model.predict({"csvFile": str(csv), "sequenceColumn": "seq"})
 
 
 def test_split_is_deterministic_and_seed_42():

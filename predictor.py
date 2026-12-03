@@ -89,6 +89,8 @@ class SaprotRegressionPredictor:
             raise ValueError(f"column {sequence_column!r} is not in the CSV; columns found: {', '.join(map(str, df.columns))}")
         df = rename_selected_columns(df, sequence_column, reserved=("sequence",))
         df = df.dropna(how="all").reset_index(drop=True)
+        if df.empty:
+            raise ValueError("the CSV has no rows to predict (it is empty, or every row is blank)")
         df.columns = df.columns.str.lower()
         if "sequence" not in df.columns:
             raise ValueError("the CSV has no sequence column after renaming")

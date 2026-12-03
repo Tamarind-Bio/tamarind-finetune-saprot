@@ -1,6 +1,7 @@
 # Vendored from tamarind-utils run_scripts/saprot_split.py @ 902329d6fde8543587ff656785029af3b68cfbf8.
 # Changes: TamarindInputError is defined here instead of imported from tamarind-utils exceptions.py, and
-# stage_training_rows refuses a property value that is not a finite number (the pinned version let inf and text through).
+# stage_training_rows refuses a property value that is not a finite number (the pinned version let inf and text through) and,
+# for a run that trains in fp16, one that overflows fp16 (the trainer casts the target to the output's dtype).
 """Train/valid/test stage assignment and dataset checks for saprot-finetune.
 
 Kept free of saprot/torch imports so it is unit-testable; run_saprot-finetune.py imports it
@@ -99,7 +100,7 @@ def _present(col):
     return col.notna() & (col.astype(str).str.strip() != "")
 
 
-def stage_training_rows(df, pair=False, seed=SPLIT_SEED):
+def stage_training_rows(df, pair=False, seed=SPLIT_SEED, fp16_labels=False):
     """Keep the usable training rows of df and assign each a stage.
 
     A row is usable when every sequence column and the label are present. get_inputs only
@@ -110,6 +111,8 @@ def stage_training_rows(df, pair=False, seed=SPLIT_SEED):
     (get_inputs balm_finetune, plm_inference), and MIN_TRAINING_ROWS applies to what is left,
     so too few usable rows is refused with the same customer-facing error as too few rows.
 
+    `fp16_labels` is True when the run trains in half precision (a GPU run): a target the fp16 format cannot hold is refused too.
+
     Returns a new DataFrame, re-indexed from 0, with a stage column.
     """
     _require_label_column(df)
@@ -117,17 +120,22 @@ def stage_training_rows(df, pair=False, seed=SPLIT_SEED):
     for c in _sequence_columns(pair):
         usable &= _present(df[c])
     out = df.loc[usable].reset_index(drop=True)
-    require_finite_labels(out["label"])
+    require_finite_labels(out["label"], fp16=fp16_labels)
     out["stage"] = assign_stages(len(out), seed=seed)
     return out
 
 
-def require_finite_labels(label):
+def require_finite_labels(label, fp16=False):
     """Refuse a property column holding anything but finite numbers (inf, -inf, text).
 
     A row with a blank or missing value was already dropped. An infinite value would reach the loss and the validation
     metric, and a text value would fail much later inside the data loader; both are refused here with the row numbers
     (1-based, counting the rows that remain after blank ones were dropped).
+
+    With `fp16` (the run trains in half precision), a finite value that rounds to infinity in fp16 (beyond 65504 in
+    magnitude) is refused too: the regression loss casts the target to the model output's dtype, which is fp16 under
+    mixed precision, so such a target became infinite and so did the loss and every reported metric. Smaller values are
+    left alone (they lose precision there, as in the built-in).
     """
     numeric = pd.to_numeric(label, errors="coerce").to_numpy(dtype=float)
     bad = np.flatnonzero(~np.isfinite(numeric))
@@ -138,6 +146,17 @@ def require_finite_labels(label):
             f"The property column has {len(bad)} value(s) that are not finite numbers ({shown}{more}). "
             "Remove or fix those rows: infinite and text values cannot be used as a regression target."
         )
+    if fp16:
+        with np.errstate(over="ignore"):
+            too_big = np.flatnonzero(~np.isfinite(numeric.astype(np.float16)))
+        if len(too_big):
+            shown = ", ".join(f"row {i + 1}: {label.iloc[i]!r}" for i in too_big[:5])
+            more = f" (and {len(too_big) - 5} more)" if len(too_big) > 5 else ""
+            raise TamarindInputError(
+                f"The property column has {len(too_big)} value(s) too large for half-precision training, which holds "
+                f"magnitudes up to 65504 ({shown}{more}). Rescale the property (divide by a constant, or take a log) "
+                "or remove those rows: such a target becomes infinite and so does the loss."
+            )
 
 
 def require_sequence_columns(columns, pair):

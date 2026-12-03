@@ -95,7 +95,14 @@ def prepare_input_csv(csv_path: str | os.PathLike[str], sequence_column: str, pr
     return target
 
 
-def build_sa_dataset(input_csv: Path, dataset_dir: Path):
+def trains_in_fp16() -> bool:
+    """True when the run trains in half precision: the GPU path (`precision: 16`); the CPU smoke test runs fp32."""
+    import torch
+
+    return bool(torch.cuda.is_available())
+
+
+def build_sa_dataset(input_csv: Path, dataset_dir: Path, fp16_labels: bool = False):
     """get_SA_sequence_by_data_type(for_training=True) for "Multiple AA Sequences" (run_saprot-finetune.py:270-302).
 
     Returns (dataset csv path, the staged DataFrame with AA sequences, before the '#' interleave).
@@ -110,7 +117,7 @@ def build_sa_dataset(input_csv: Path, dataset_dir: Path):
     require_sequence_columns(list(df.columns), pair=False)
 
     n_rows = len(df)
-    df = stage_training_rows(df, pair=False)
+    df = stage_training_rows(df, pair=False, fp16_labels=fp16_labels)
     if len(df) < n_rows:
         print(f"Skipped {n_rows - len(df)} of {n_rows} rows missing a sequence or label.")
     staged_aa = df.copy()
@@ -227,7 +234,7 @@ def build_config(base_dir: str, canonical_base: str, work: Path, epochs: int, le
     config.Trainer.accumulate_grad_batches = accumulate
 
     config.Trainer.accelerator = "gpu" if torch.cuda.is_available() else "cpu"
-    if not torch.cuda.is_available():
+    if not trains_in_fp16():
         config.Trainer.precision = 32  # smoke test only; the built-in trains in fp16 on the GPU
     config.Trainer.max_epochs = epochs
     config.model.lr_scheduler_kwargs.init_lr = learning_rate
@@ -266,7 +273,7 @@ def run_training(
 
     work.mkdir(parents=True, exist_ok=True)
     input_csv = prepare_input_csv(csv_path, sequence_column, property_column, work)
-    dataset_csv, staged_aa = build_sa_dataset(input_csv, work / "SaprotHub" / "datasets")
+    dataset_csv, staged_aa = build_sa_dataset(input_csv, work / "SaprotHub" / "datasets", fp16_labels=trains_in_fp16())
     if log_datasets is not None:
         log_datasets(staged_aa)
 

@@ -98,6 +98,13 @@ Only changes the platform forces or that tracking needs:
   training and failed on it when serving); the sequence column is now read literally in training and in serving, and only an empty
   cell counts as missing there. Other columns keep pandas' handling (a missing property value is still dropped).
 - **A property value that is infinite or text is refused up front** (with the row numbers) instead of reaching the loss.
+- **A property value too large for half-precision training is refused up front** (GPU runs; the CPU smoke test trains in fp32). The
+  trainer casts the target to the dtype of the model output, which is fp16 under mixed precision, so a finite value beyond 65504
+  in magnitude (for example `100000`) became infinity, and so did the loss and every reported metric; the built-in accepts it.
+  Rescale such a property (divide by a constant, or take a log) first. Smaller values are not touched: they lose precision in
+  fp16 exactly as in the built-in.
+- **A prediction input with no rows left** (header only, or every row blank) is refused with a message instead of producing an
+  empty `predictions.csv`, which a prediction job cannot return.
 - **The selected columns always win over a same-named column.** The tool reads `sequence` and `label` (and folds `protein` into
   `sequence`) from `input.csv`. When another, unselected column of the CSV has one of those names in any capitalisation, the built-in
   let pandas keep the first of the two: right when the selected column came first, but training silently read the wrong column when
