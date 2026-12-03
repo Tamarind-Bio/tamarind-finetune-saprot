@@ -28,6 +28,8 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from csv_io import read_csv_keep_sequences  # noqa: E402  (after the sys.path line above)
+
 # Form label -> Hub id (run_saprot-finetune.py:726-730). The form offers exactly these two.
 BASE_MODELS = {
     "Official pretrained SaProt (35M)": "westlake-repl/SaProt_35M_AF2",
@@ -80,9 +82,7 @@ def staged_base(hub_id: str) -> str:
 def prepare_input_csv(csv_path: str | os.PathLike[str], sequence_column: str, property_column: str, work: Path) -> Path:
     """get_inputs.saprot_finetune (get_inputs.py:17933-17951): rename the two columns, drop empty rows, write input.csv
     WITH the index (the built-in does, which is where an `unnamed: 0` column in its files comes from)."""
-    import pandas as pd
-
-    df = pd.read_csv(csv_path)
+    df = read_csv_keep_sequences(csv_path, sequence_column)  # a sequence named NA is a sequence, not a missing value
     df.rename(columns={sequence_column: "sequence"}, inplace=True)
     df.rename(columns={property_column: "label"}, inplace=True)
     df = df.dropna(how="all")
@@ -100,7 +100,7 @@ def build_sa_dataset(input_csv: Path, dataset_dir: Path):
 
     from saprot_split import require_sequence_columns, stage_training_rows, validate_label_and_stage
 
-    df = pd.read_csv(input_csv)
+    df = read_csv_keep_sequences(input_csv, "sequence")  # input.csv was written with the column renamed to `sequence`
     df.columns = df.columns.str.lower()
     df = df.rename(columns={"protein_1": "sequence_1", "protein_2": "sequence_2", "protein": "sequence"})
     require_sequence_columns(list(df.columns), pair=False)

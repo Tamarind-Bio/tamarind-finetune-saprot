@@ -59,6 +59,51 @@ def test_finite_property_values_are_untouched_by_the_guard():
     assert sorted(set(out["stage"])) == ["test", "train", "valid"]
 
 
+@pytest.mark.parametrize("cell,kept", [("NA", True), ("N/A", True), ("null", True), ("ACDE", True), ("", False)])
+def test_sequence_column_is_read_literally_and_only_an_empty_cell_is_missing(tmp_path, cell, kept):
+    from csv_io import read_csv_keep_sequences
+
+    path = tmp_path / "t.csv"
+    path.write_text(f"name,seq,y\nr0,{cell},1.5\nr1,GGGG,N/A\n")
+    df = read_csv_keep_sequences(path, "seq")
+    assert (df["seq"].iloc[0] == cell) if kept else df["seq"].isna().iloc[0]
+    assert df["y"].isna().iloc[1] and df["y"].iloc[0] == 1.5  # other columns keep pandas' NA handling
+
+
+def test_a_sequence_named_NA_survives_input_preparation_and_the_split(tmp_path):
+    import saprot_port
+
+    rows = ["name,seq,score"] + [f"r{i},{'NA' if i == 3 else 'ACDEFG'},{0.1 * i}" for i in range(12)]
+    rows += ["blank,,0.5", "nolabel,GGGG,"]  # a blank sequence and a missing label are still dropped
+    csv = tmp_path / "in.csv"
+    csv.write_text("\n".join(rows) + "\n")
+    prepared = saprot_port.prepare_input_csv(csv, "seq", "score", tmp_path)
+    _, staged = saprot_port.build_sa_dataset(prepared, tmp_path / "datasets")
+    assert len(staged) == 12 and "NA" in set(staged["sequence"])
+    assert set(staged["name"]) == {f"r{i}" for i in range(12)}
+
+
+def test_predictor_scores_a_sequence_named_NA(tmp_path):
+    torch = pytest.importorskip("torch")
+    import predictor
+
+    seen = []
+
+    def tokenizer(text, return_tensors="pt"):
+        seen.append(text)
+        return {"input_ids": torch.zeros(1, 3)}
+
+    model = predictor.SaprotRegressionPredictor()
+    model.tokenizer, model.device, model.model = tokenizer, "cpu", lambda encoded: torch.tensor([0.5])
+    csv = tmp_path / "q.csv"
+    csv.write_text("name,seq\na,NA\nb,AC\n")
+    rows = model.predict({"csvFile": str(csv), "sequenceColumn": "seq"})
+    assert [r["sequence"] for r in rows] == ["NA", "AC"] and seen == ["N#A#", "A#C#"]
+    csv.write_text("name,seq\na,\nb,AC\n")
+    with pytest.raises(ValueError, match="empty sequence"):
+        model.predict({"csvFile": str(csv), "sequenceColumn": "seq"})
+
+
 def test_split_is_deterministic_and_seed_42():
     a = saprot_split.assign_stages(40)
     b = saprot_split.assign_stages(40)

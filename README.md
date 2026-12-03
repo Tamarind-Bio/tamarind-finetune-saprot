@@ -94,6 +94,9 @@ Only changes the platform forces or that tracking needs:
 - **Prediction output:** no `unnamed: 0` index column, and `sequence` is the amino-acid sequence without the `#`s (the
   built-in's platform post-processing removed them). Rows with an empty sequence fail with the row numbers instead of an
   obscure tokenizer error.
+- **A sequence named `NA` is kept.** pandas reads the string `NA` as a missing value by default (and the built-in dropped such a row in
+  training and failed on it when serving); the sequence column is now read literally in training and in serving, and only an empty
+  cell counts as missing there. Other columns keep pandas' handling (a missing property value is still dropped).
 - **A property value that is infinite or text is refused up front** (with the row numbers) instead of reaching the loss.
 
 Not changed on purpose (known upstream behaviour): a constant learning rate, fp16 training, serving scores a sequence of more than 1,024 residues in full while training and the test score truncate it at

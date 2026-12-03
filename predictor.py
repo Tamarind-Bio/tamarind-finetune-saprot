@@ -17,6 +17,7 @@ from typing import Any
 
 import tamarind as tm
 
+from csv_io import read_csv_keep_sequences
 from job_inputs import get_text, read_inputs_json, resolve_file
 
 ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
@@ -70,7 +71,6 @@ class SaprotRegressionPredictor:
         self.base_model = base_id
 
     def predict(self, inputs: dict[str, Any]):
-        import pandas as pd
         import torch
 
         values = dict(inputs or {})
@@ -84,7 +84,7 @@ class SaprotRegressionPredictor:
             raise ValueError("sequenceColumn is required (the CSV header of the sequence column)")
 
         # get_inputs.saprot_inference: rename, drop fully empty rows; then predict() lower-cases the headers
-        df = pd.read_csv(csv_path)
+        df = read_csv_keep_sequences(csv_path, sequence_column)  # a sequence named NA is a sequence, not a missing value
         if sequence_column not in df.columns:
             raise ValueError(f"column {sequence_column!r} is not in the CSV; columns found: {', '.join(map(str, df.columns))}")
         df.rename(columns={sequence_column: "sequence"}, inplace=True)
