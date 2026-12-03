@@ -104,6 +104,90 @@ def test_predictor_scores_a_sequence_named_NA(tmp_path):
         model.predict({"csvFile": str(csv), "sequenceColumn": "seq"})
 
 
+def _csv_with_extra_column(path, extra, position, n=12):
+    """name, seq, score plus one more column called `extra`, placed before or after the selected ones. The extra column
+    holds DIFFERENT valid data (other sequences, other numbers), so reading it by mistake changes the result."""
+    columns = ["name", "seq", "score"]
+    columns.insert(1 if position == "before" else 3, extra)
+    other_is_sequence = extra.lower() in ("sequence", "protein")
+    cell = {
+        "name": lambda i: f"r{i}",
+        "seq": lambda i: "ACDEFG",
+        "score": lambda i: 0.1 * i,
+        extra: lambda i: "WWWWWW" if other_is_sequence else 100 + i,
+    }
+    rows = [",".join(str(cell[c](i)) for c in columns) for i in range(n)]
+    path.write_text("\n".join([",".join(columns)] + rows) + "\n")
+    return path, (lambda i: "WWWWWW" if other_is_sequence else str(100 + i))
+
+
+@pytest.mark.parametrize("position", ["before", "after"])
+@pytest.mark.parametrize("extra", ["label", "Label", "sequence", "Sequence", "protein"])
+def test_training_reads_the_selected_columns_when_another_column_has_a_reserved_name(tmp_path, extra, position):
+    # pandas keeps the FIRST of two same-named columns: with the extra column first, training read it instead of `score`
+    import saprot_port
+
+    csv, other = _csv_with_extra_column(tmp_path / "in.csv", extra, position)
+    prepared = saprot_port.prepare_input_csv(csv, "seq", "score", tmp_path)
+    _, staged = saprot_port.build_sa_dataset(prepared, tmp_path / "datasets")
+    assert set(staged["sequence"]) == {"ACDEFG"}
+    assert sorted(float(v) for v in staged["label"]) == pytest.approx([0.1 * i for i in range(12)])
+    carried = staged[f"{extra.lower()}.1"]  # the built-in's name for it when it came second; kept, never read as data
+    assert sorted(str(v) for v in carried) == sorted(other(i) for i in range(12))
+
+
+@pytest.mark.parametrize("seq_col,prop_col", [("sequence", "label"), ("label", "sequence")])
+def test_selected_columns_that_carry_the_reserved_names_themselves_are_read_as_selected(tmp_path, seq_col, prop_col):
+    # `sequence`/`label` selected as themselves, and swapped (the sequences live in a column called `label`)
+    import saprot_port
+
+    header = ["name"] + sorted({seq_col, prop_col})
+    rows = [",".join([f"r{i}"] + [("ACDEFG" if c == seq_col else str(0.1 * i)) for c in header[1:]]) for i in range(12)]
+    csv = tmp_path / "in.csv"
+    csv.write_text("\n".join([",".join(header)] + rows) + "\n")
+    prepared = saprot_port.prepare_input_csv(csv, seq_col, prop_col, tmp_path)
+    _, staged = saprot_port.build_sa_dataset(prepared, tmp_path / "datasets")
+    assert set(staged["sequence"]) == {"ACDEFG"} and sorted(float(v) for v in staged["label"]) == pytest.approx(
+        [0.1 * i for i in range(12)]
+    )
+
+
+def test_training_refuses_one_column_selected_as_both_sequence_and_property(tmp_path):
+    import saprot_port
+
+    csv, _ = _csv_with_extra_column(tmp_path / "in.csv", "other", "after")
+    with pytest.raises(ValueError, match="both name the column 'seq'"):
+        saprot_port.prepare_input_csv(csv, "seq", "seq", tmp_path)
+
+
+def _stub_predictor():
+    torch = pytest.importorskip("torch")
+    import predictor
+
+    seen = []
+
+    def tokenizer(text, return_tensors="pt"):
+        seen.append(text)
+        return {"input_ids": torch.zeros(1, 3)}
+
+    model = predictor.SaprotRegressionPredictor()
+    model.tokenizer, model.device, model.model = tokenizer, "cpu", lambda encoded: torch.tensor([0.5])
+    return model, seen
+
+
+@pytest.mark.parametrize("position", ["before", "after"])
+@pytest.mark.parametrize("extra", ["sequence", "Sequence", "SEQUENCE", "label", "protein"])
+def test_predictor_scores_the_selected_column_when_another_column_has_a_reserved_name(tmp_path, extra, position):
+    # `sequence` in any case clashes (it is the name the predictor reads); `label` and `protein` are reserved only in
+    # training, so they are carried through under their own name
+    csv, other = _csv_with_extra_column(tmp_path / "q.csv", extra, position, n=2)
+    model, seen = _stub_predictor()
+    rows = model.predict({"csvFile": str(csv), "sequenceColumn": "seq"})
+    assert seen == ["A#C#D#E#F#G#"] * 2 and [r["sequence"] for r in rows] == ["ACDEFG"] * 2
+    carried = f"{extra.lower()}.1" if extra.lower() == "sequence" else extra
+    assert [str(r[carried]) for r in rows] == [other(0), other(1)]
+
+
 def test_split_is_deterministic_and_seed_42():
     a = saprot_split.assign_stages(40)
     b = saprot_split.assign_stages(40)

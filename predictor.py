@@ -17,7 +17,7 @@ from typing import Any
 
 import tamarind as tm
 
-from csv_io import read_csv_keep_sequences
+from csv_io import read_csv_keep_sequences, rename_selected_columns
 from job_inputs import get_text, read_inputs_json, resolve_file
 
 ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
@@ -87,7 +87,7 @@ class SaprotRegressionPredictor:
         df = read_csv_keep_sequences(csv_path, sequence_column)  # a sequence named NA is a sequence, not a missing value
         if sequence_column not in df.columns:
             raise ValueError(f"column {sequence_column!r} is not in the CSV; columns found: {', '.join(map(str, df.columns))}")
-        df.rename(columns={sequence_column: "sequence"}, inplace=True)
+        df = rename_selected_columns(df, sequence_column, reserved=("sequence",))
         df = df.dropna(how="all").reset_index(drop=True)
         df.columns = df.columns.str.lower()
         if "sequence" not in df.columns:

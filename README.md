@@ -98,6 +98,12 @@ Only changes the platform forces or that tracking needs:
   training and failed on it when serving); the sequence column is now read literally in training and in serving, and only an empty
   cell counts as missing there. Other columns keep pandas' handling (a missing property value is still dropped).
 - **A property value that is infinite or text is refused up front** (with the row numbers) instead of reaching the loss.
+- **The selected columns always win over a same-named column.** The tool reads `sequence` and `label` (and folds `protein` into
+  `sequence`) from `input.csv`. When another, unselected column of the CSV has one of those names in any capitalisation, the built-in
+  let pandas keep the first of the two: right when the selected column came first, but training silently read the wrong column when
+  the other one did. Now the selected column is always the one read and the other is carried along as `<name>.1` (the name the
+  built-in gave it when it came second); in serving only a second `sequence` column clashes. Selecting one column as both the
+  sequence and the property column is refused. A CSV that already worked is read exactly as before.
 
 Not changed on purpose (known upstream behaviour): a constant learning rate, fp16 training, serving scores a sequence of more than 1,024 residues in full while training and the test score truncate it at
 1,024, one validation set that both picks the adapter and is reported as `val/*` (the test split is separate), training sequences truncated at 2044 characters.

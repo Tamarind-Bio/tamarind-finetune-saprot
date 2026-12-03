@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from csv_io import read_csv_keep_sequences  # noqa: E402  (after the sys.path line above)
+from csv_io import read_csv_keep_sequences, rename_selected_columns  # noqa: E402  (after the sys.path line above)
 
 # Form label -> Hub id (run_saprot-finetune.py:726-730). The form offers exactly these two.
 BASE_MODELS = {
@@ -50,6 +50,11 @@ VAL_CHECK_INTERVAL = 0.5
 TASK_NAME = "demo"
 GPU_BATCH_SIZE_BY_NAME = {"Tesla T4": 2, "NVIDIA L4": 2, "NVIDIA A100-SXM4-40GB": 4}
 DEFAULT_GPU_BATCH_SIZE = 2
+
+# Names the training path reads from input.csv: `sequence` and `label`, plus `protein`, which build_sa_dataset folds
+# into `sequence` (run_saprot-finetune.py get_SA_sequence_by_data_type). The selected columns win over any other column
+# that carries one of them.
+TRAINING_RESERVED_NAMES = ("sequence", "label", "protein")
 
 
 def num_workers() -> int:
@@ -83,8 +88,7 @@ def prepare_input_csv(csv_path: str | os.PathLike[str], sequence_column: str, pr
     """get_inputs.saprot_finetune (get_inputs.py:17933-17951): rename the two columns, drop empty rows, write input.csv
     WITH the index (the built-in does, which is where an `unnamed: 0` column in its files comes from)."""
     df = read_csv_keep_sequences(csv_path, sequence_column)  # a sequence named NA is a sequence, not a missing value
-    df.rename(columns={sequence_column: "sequence"}, inplace=True)
-    df.rename(columns={property_column: "label"}, inplace=True)
+    df = rename_selected_columns(df, sequence_column, property_column, reserved=TRAINING_RESERVED_NAMES)
     df = df.dropna(how="all")
     target = work / "input.csv"
     df.to_csv(target)
