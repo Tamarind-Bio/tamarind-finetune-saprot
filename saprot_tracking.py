@@ -59,6 +59,7 @@ class Tracker:
         self.last_valid: dict[str, float] = {}
         self.final_test: dict[str, float] = {}
         self.checkpoints = 0
+        self.skipped = 0  # saves whose validation loss was not a finite number: never recorded
         self._acc: tuple[int, float, int, float | None, float | None] | None = None  # step, sum, count, lr, epoch
 
     # ------------------------------------------------------------------ the log_info replacement
@@ -112,6 +113,13 @@ class Tracker:
     def on_saved(self, model: Any, save_path: str) -> None:
         metrics = dict(self.last_valid)
         step = int(model.step)
+        if OBJECTIVE[0] not in metrics:
+            # The trainer saved this adapter on a validation loss that is NaN or infinite (its rule keeps the FIRST
+            # validation whatever it is). A checkpoint without the objective cannot be selected, and a diverged adapter
+            # must not become the registered model: record nothing, and train.py fails the run if nothing else was recorded.
+            self.skipped += 1
+            print(f"Not recording the adapter saved at step {step}: its validation loss is not a finite number.")
+            return
         self.best.update(metrics, step)
         tm_track.save_checkpoint(
             step,

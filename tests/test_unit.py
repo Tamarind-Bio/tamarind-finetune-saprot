@@ -346,6 +346,23 @@ def test_checkpoint_carries_validation_metrics_and_the_final_test_lands_at_the_b
     assert any("final/test/mse" in m and "step" not in m for m in metrics)
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), None])
+def test_an_adapter_saved_on_a_non_finite_validation_loss_is_not_recorded(run_dir, bad):
+    # SaprotHub's rule saves the FIRST validation whatever its value; the platform could not select such a checkpoint
+    exported = []
+    tracker = make_tracker(exported=exported)
+    model = FakeModel()
+    model.step = 3
+    tracker.on_info(model, {"valid_loss": bad, "valid_spearman": 0.2})
+    tracker.on_saved(model, "/work/adapter")
+    assert tracker.checkpoints == 0 and tracker.skipped == 1 and exported == []
+    assert tracker.best.step is None and not (run_dir / "checkpoints.jsonl").exists()
+    model.step = 5  # a later finite validation that the trainer does save is recorded as before
+    tracker.on_info(model, {"valid_loss": 0.4})
+    tracker.on_saved(model, "/work/adapter")
+    assert tracker.checkpoints == 1 and tracker.best.step == 5 and len(exported) == 1
+
+
 def test_train_series_is_decimated_below_the_ui_cap(run_dir):
     tracker = make_tracker(total_steps=100_000)
     model = FakeModel()

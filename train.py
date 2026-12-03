@@ -92,7 +92,9 @@ def main():
         tracker = holder["tracker"]
         tracker.finish()
         if tracker.checkpoints == 0:
-            raise RuntimeError("training finished without recording a checkpoint (no validation improved)")
+            why = ("the validation loss was not a finite number (the run diverged: try a lower learning rate)"
+                   if tracker.skipped else "no validation improved")
+            raise RuntimeError(f"training finished without recording a checkpoint ({why})")
     finally:
         if not os.environ.get("SAPROT_WORKDIR"):
             shutil.rmtree(work, ignore_errors=True)
