@@ -12,6 +12,7 @@ behaviour matches the built-in; every difference from the upstream commit is lis
 |---|---|
 | `model/abstract_model.py` | `get_log_dict` catches an exception from `metric.compute()` and reports `None` (a validation set of one row has no Spearman or R2). Fork patch. |
 | `utils/construct_lmdb.py` | Training sequences are truncated at 2044 characters (upstream 2048), and classification labels are type-checked. Fork patch. |
+| `utils/generate_lmdb.py`, `dataset/lmdb_dataset.py` | Upstream opens every LMDB with `map_size` 10 TB. The Tamarind platform (gVisor) charges a mapped file to the sandbox's memory at its full map size, so one such `lmdb.open` left 0 kB free and the watchdog killed the run (staging job `ftsweep-saprot-2`). `dump_lmdb` starts at 64 MiB and doubles on `MapFullError`; the reader maps the size of `data.mdb`. The data written and read is unchanged. `jsonl2lmdb` (not called by this tool) still uses 10 TB. Fork patch. |
 | `model/saprot/base.py` | `plot_valid_metrics_curve` returns when `google.colab` is not importable (the fork applies this at image build). `data.pdb2feature` is imported lazily inside `add_bias_feature`, which this repo never calls, so the structure parser is not vendored. |
 | `utils/module_loader.py` | Reduced to the regression model, the regression dataset and `load_trainer`. No wandb, no other tasks. |
 | `scripts/training.py` | Reduced to `finetune()`. |

@@ -25,22 +25,34 @@ def get_length(lmdb_dir):
 
 
 # dump dict to lmdb
+# Fork patch (saprot/VENDORED.md): upstream opens this with map_size=_10TB. On the Tamarind platform (gVisor) a mapped LMDB file is
+# charged to the sandbox's memory at its full map size, so a 10 TB map leaves 0 kB free and the memory watchdog kills the tool
+# (measured on staging: MemAvailable 25.8 GB -> 0 kB on that one lmdb.open). The map starts small and doubles on MapFullError; the
+# transaction that hit it was aborted, so the data written is the same as with a 10 TB map.
+_START_MAP_SIZE = 64 * 1024 * 1024
+
+
 def dump_lmdb(data_dict, lmdb_dir, verbose=True):
 	os.makedirs(lmdb_dir, exist_ok=True)
 
-	# open lmdb
-	env = lmdb.open(lmdb_dir, map_size=_10TB)
+	map_size = _START_MAP_SIZE
+	while True:
+		# open lmdb
+		env = lmdb.open(lmdb_dir, map_size=map_size)
+		try:
+			with env.begin(write=True) as operator:
+				if verbose:
+					iter_dict = tqdm(data_dict.items(), desc="Dumping data...")
+				else:
+					iter_dict = data_dict.items()
 
-	with env.begin(write=True) as operator:
-		if verbose:
-			iter_dict = tqdm(data_dict.items(), desc="Dumping data...")
-		else:
-			iter_dict = data_dict.items()
-
-		for k, v in iter_dict:
-			operator.put(key=str(k).encode(), value=str(v).encode())
-
-	env.close()
+				for k, v in iter_dict:
+					operator.put(key=str(k).encode(), value=str(v).encode())
+			return
+		except lmdb.MapFullError:
+			map_size *= 2
+		finally:
+			env.close()
 
 
 # Dump jsonl to lmdb

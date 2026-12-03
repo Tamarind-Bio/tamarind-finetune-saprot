@@ -2,6 +2,7 @@
 # THIRD_PARTY_LICENSES/SaprotHub-MIT.txt). Source file: saprot/dataset/lmdb_dataset.py.
 # Changes from upstream (including Tamarind's deployment patches): saprot/VENDORED.md.
 import abc
+import os
 import torch
 import lmdb
 import pytorch_lightning as pl
@@ -12,6 +13,16 @@ from tqdm import tqdm
 
 
 _10TB = 10995116277760
+
+
+def _map_size(path):
+    # Fork patch (saprot/VENDORED.md): upstream opens every LMDB with map_size=_10TB. On the Tamarind platform (gVisor) a mapped
+    # file is charged to the sandbox's memory at its full map size, so that left 0 kB free and the watchdog killed the tool (staging).
+    # The data file's own size is what LMDB needs to read it (it raises the map to the committed data size if it is given less).
+    try:
+        return max(os.path.getsize(os.path.join(path, "data.mdb")), 1 << 20)
+    except OSError:
+        return 1 << 30
 
 
 class LMDBDataset(pl.LightningDataModule):
@@ -49,7 +60,7 @@ class LMDBDataset(pl.LightningDataModule):
             self._close_lmdb()
             
         # open lmdb
-        self.env = lmdb.open(path, lock=False, map_size=_10TB)
+        self.env = lmdb.open(path, lock=False, map_size=_map_size(path))
         self.operator = self.env.begin()
     
     def _close_lmdb(self):
