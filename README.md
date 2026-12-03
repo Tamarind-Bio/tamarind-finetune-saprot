@@ -83,9 +83,12 @@ Only changes the platform forces or that tracking needs:
 - **Best adapter through `tm.checkpoint`.** The built-in copies the kept adapter into its output at the end; here every
   improvement is also a checkpoint holding the complete adapter (`adapter_config.json`, `adapter_model.safetensors`,
   `metadata.json`, `tamarind_sidecar.json`), because the platform registers exactly one checkpoint directory as the model.
-- **An adapter saved on a validation loss that is NaN or infinite is not recorded as a checkpoint** (SaprotHub keeps the first
-  validation whatever its value, so a diverged first epoch was kept). If no finite validation was ever recorded the run now fails with
-  a message about divergence instead of registering an adapter the platform cannot rank.
+- **A validation loss that is NaN or infinite never saves or registers an adapter.** SaprotHub's save rule counts NaN as an improvement
+  (every comparison with NaN is false), records it as the best value, saves the adapter, and from then on treats every later validation
+  as an improvement too. Here the save is refused before the adapter file is touched (the last finite adapter, the one registered, stays on
+  disk and is the one the final test reloads), the trainer's best value is put back to the last finite one, and a later finite improvement
+  saves as usual. If no finite validation was ever recorded the run fails with a message about divergence instead of registering an
+  adapter the platform cannot rank.
 - **`val/mse` / `test/mse` instead of `rmse`** (see above). The built-in's model card showed spearman, the squared error
   under the name `rmse`, r2 and pearson; they are now `test/spearman`, `test/mse`, `test/r2`, `test/pearson`.
 - **Inputs:** a CSV file input plus two text inputs for the column names (custom tools have no column picker).

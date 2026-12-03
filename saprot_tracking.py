@@ -110,15 +110,36 @@ class Tracker:
         tm_track.log(out, step=step)
 
     # ------------------------------------------------------------------ checkpoint on a saved adapter
+    def refuse_nonfinite(self, model: Any) -> bool:
+        """The ONE finiteness rule for a save. True when the validation loss behind it is NaN or infinite (the objective is
+        absent from `last_valid`): nothing may be saved or recorded then.
+
+        SaprotHub's `check_save_condition` treats NaN as an improvement (every comparison with NaN is false), sets its best
+        value to it BEFORE it calls the save, and from then on counts every later validation as an improvement too. So the
+        rule is applied here, before the adapter file is touched (the last finite adapter, the one registered, stays on disk
+        and is the one the final test reloads), and the trainer's best value is put back to the last finite one (None when
+        there is none yet), so a later validation is compared with the real best again and cannot overwrite it with a worse
+        adapter."""
+        if OBJECTIVE[0] in self.last_valid:
+            return False
+        self.skipped += 1
+        print(f"Not saving the adapter at step {int(model.step)}: its validation loss is not a finite number "
+              "(the last finite adapter is kept).")
+        model.best_value = self.best.value
+        return True
+
+    def guarded_save(self, original_save: Callable[..., Any], model: Any, save_path: str, save_info: Any = None,
+                     save_weights_only: bool = True) -> None:
+        """What replaces SaprotBaseModel.save_checkpoint: decide finiteness first, then save, then record."""
+        if self.refuse_nonfinite(model):
+            return
+        original_save(model, save_path, save_info, save_weights_only)
+        self.on_saved(model, save_path)
+
     def on_saved(self, model: Any, save_path: str) -> None:
         metrics = dict(self.last_valid)
         step = int(model.step)
-        if OBJECTIVE[0] not in metrics:
-            # The trainer saved this adapter on a validation loss that is NaN or infinite (its rule keeps the FIRST
-            # validation whatever it is). A checkpoint without the objective cannot be selected, and a diverged adapter
-            # must not become the registered model: record nothing, and train.py fails the run if nothing else was recorded.
-            self.skipped += 1
-            print(f"Not recording the adapter saved at step {step}: its validation loss is not a finite number.")
+        if self.refuse_nonfinite(model):  # not reached through guarded_save (it refuses before saving); kept for direct calls
             return
         self.best.update(metrics, step)
         tm_track.save_checkpoint(
@@ -150,8 +171,7 @@ class Tracker:
             tracker.on_info(self, info)
 
         def save_checkpoint(self, save_path, save_info=None, save_weights_only=True):
-            original_save(self, save_path, save_info, save_weights_only)
-            tracker.on_saved(self, save_path)
+            tracker.guarded_save(original_save, self, save_path, save_info, save_weights_only)
 
         AbstractModel.log_info = log_info
         SaprotBaseModel.save_checkpoint = save_checkpoint

@@ -363,6 +363,52 @@ def test_an_adapter_saved_on_a_non_finite_validation_loss_is_not_recorded(run_di
     assert tracker.checkpoints == 1 and tracker.best.step == 5 and len(exported) == 1
 
 
+def test_a_non_finite_validation_never_overwrites_the_last_finite_adapter_or_the_trainers_best(run_dir, tmp_path):
+    # check_save_condition sets its best value to the NaN BEFORE it saves; the wrapper must refuse before touching the file
+    adapter = tmp_path / "adapter_model.safetensors"
+    writes = []
+
+    def original_save(model, save_path, save_info, save_weights_only):
+        writes.append(model.step)
+        adapter.write_text(f"weights@{model.step}")
+
+    exported = []
+    tracker = make_tracker(exported=exported)
+    model = FakeModel()
+
+    model.step = 4  # a finite improvement: saved and recorded
+    tracker.on_info(model, {"valid_loss": 0.5})
+    model.best_value = 0.5
+    tracker.guarded_save(original_save, model, str(tmp_path))
+    assert adapter.read_text() == "weights@4" and tracker.checkpoints == 1 and tracker.best.step == 4
+
+    model.step = 6  # NaN "improves" in the trainer's eyes: it sets best_value to NaN and calls the save
+    tracker.on_info(model, {"valid_loss": float("nan")})
+    model.best_value = float("nan")
+    tracker.guarded_save(original_save, model, str(tmp_path))
+    assert adapter.read_text() == "weights@4" and writes == [4]  # the file was never touched
+    assert tracker.checkpoints == 1 and tracker.skipped == 1 and tracker.best.step == 4 and len(exported) == 1
+    assert model.best_value == 0.5  # the real best is back: a later worse validation is not an improvement
+
+    model.step = 8  # a later finite improvement still saves and records
+    tracker.on_info(model, {"valid_loss": 0.4})
+    model.best_value = 0.4
+    tracker.guarded_save(original_save, model, str(tmp_path))
+    assert adapter.read_text() == "weights@8" and tracker.checkpoints == 2 and tracker.best.step == 8
+
+
+def test_a_non_finite_FIRST_validation_saves_nothing_and_leaves_the_trainers_best_unset(run_dir, tmp_path):
+    adapter = tmp_path / "adapter_model.safetensors"
+    tracker = make_tracker()
+    model = FakeModel()
+    model.step = 3
+    tracker.on_info(model, {"valid_loss": float("inf")})
+    model.best_value = float("inf")
+    tracker.guarded_save(lambda *args: adapter.write_text("diverged"), model, str(tmp_path))
+    assert not adapter.exists() and tracker.checkpoints == 0 and tracker.skipped == 1
+    assert model.best_value is None  # unset again: the next finite validation is saved
+
+
 def test_train_series_is_decimated_below_the_ui_cap(run_dir):
     tracker = make_tracker(total_steps=100_000)
     model = FakeModel()
