@@ -64,6 +64,7 @@ def main():
             tm_track.log_dataset_safe(staged[staged["stage"] == stage], role=role, key="sequence")
 
     def install(info):
+        tm.base_model(info["canonical_base"])  # the baked base's Hub id, e.g. westlake-repl/SaProt_650M_AF2
         holder["tracker"] = Tracker(
             total_steps=info["total_steps"],
             canonical_base=info["canonical_base"],
