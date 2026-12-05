@@ -18,7 +18,7 @@ jobs:
       - name: unit tests (no torch, no GPU, no Docker)
         run: |
           uv run --python 3.12 --with pytest --with numpy --with pandas \
-            --with https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz \
+            --with https://github.com/Tamarind-Bio/tamarind-cli/archive/c8aca7ebf7a488032334caa7f3eb719caeb75183.tar.gz \
             pytest tests/test_unit.py -q
 
   # The real training and prediction path on a CPU, with the 35M base downloaded from the pinned Hugging Face
@@ -35,7 +35,7 @@ jobs:
           uv venv --python 3.11 /tmp/venv
           uv pip install --python /tmp/venv/bin/python --index-url https://download.pytorch.org/whl/cpu torch==2.2.0
           uv pip install --python /tmp/venv/bin/python pytest "setuptools<82" \
-            https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz \
+            https://github.com/Tamarind-Bio/tamarind-cli/archive/c8aca7ebf7a488032334caa7f3eb719caeb75183.tar.gz \
             numpy==1.26.4 pytorch-lightning==2.1.3 torchmetrics==0.9.3 transformers==4.43.0 huggingface_hub==0.23.2 \
             peft==0.10.0 accelerate==1.8.1 safetensors==0.5.3 pandas==2.2.2 scipy==1.15.1 scikit-learn==1.4.0 \
             lmdb==1.4.1 easydict==1.13 biopython==1.83 matplotlib==3.9.1 pyyaml tqdm

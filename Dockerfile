@@ -9,7 +9,7 @@ ENV PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python \
 # then the training dependencies at the versions the built-in tool runs. setuptools stays below 82 because
 # pytorch-lightning 2.1.3 imports pkg_resources, which setuptools 82 stopped shipping.
 RUN pip install --no-cache-dir \
-    https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz \
+    https://github.com/Tamarind-Bio/tamarind-cli/archive/c8aca7ebf7a488032334caa7f3eb719caeb75183.tar.gz \
     numpy==1.26.4 pytorch-lightning==2.1.3 torchmetrics==0.9.3 transformers==4.43.0 huggingface_hub==0.23.2 \
     peft==0.10.0 accelerate==1.8.1 safetensors==0.5.3 pandas==2.2.2 scipy==1.15.1 scikit-learn==1.4.0 \
     lmdb==1.4.1 easydict==1.13 biopython==1.83 matplotlib==3.9.1 pyyaml tqdm "setuptools<82"
