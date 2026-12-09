@@ -10,10 +10,10 @@
      "default": "Official pretrained SaProt (35M)",
      "displayName": "Base Model", "descr": "Base model to use for finetuning"},
     {"name": "csvFile", "type": "file", "extension": ["csv"], "required": true,
-     "displayName": "Training Data", "descr": "CSV file containing your sequences and property of interest"},
-    {"name": "sequenceColumn", "type": "text", "required": true,
-     "displayName": "Sequence Column", "descr": "Title of sequence column"},
-    {"name": "propertyColumn", "type": "text", "required": true,
-     "displayName": "Property Column", "descr": "Title of property column"}
+     "displayName": "Training Data", "descr": "CSV file containing your sequences and property of interest", "example": "saprot-finetune-example.csv"},
+    {"name": "sequenceColumn", "type": "column", "required": true,
+     "displayName": "Sequence Column", "descr": "Title of sequence column", "example": "sequence"},
+    {"name": "propertyColumn", "type": "column", "required": true,
+     "displayName": "Property Column", "descr": "Title of property column", "example": "score"}
   ]
 }
